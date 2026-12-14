@@ -2,7 +2,7 @@
 
 An [Orca](https://github.com/stablyai/orca) plugin that opens the focused workspace in VS Code with `Cmd+Shift+O`.
 
-Built for macOS. On Linux it uses `code` from `PATH` and the shortcut is `Ctrl+Shift+O`; Windows is not supported.
+macOS only. It is not tested on Linux or Windows.
 
 - Local workspaces open directly.
 - Workspaces on an SSH target open over [Remote-SSH](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-ssh), using the target's name as the SSH host. Targets Orca imported from `~/.ssh/config` are named after their host; give a target you added by hand the name of a `~/.ssh/config` host.
