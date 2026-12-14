@@ -3,7 +3,7 @@
   "manifestVersion": 2,
   "id": "open-in-vscode",
   "name": "Open in VS Code",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Opens the focused workspace in VS Code, over Remote-SSH for workspaces on a Remote Orca Server.",
   "engines": {
     "orca": ">=1.4.248"
