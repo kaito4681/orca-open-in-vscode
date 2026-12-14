@@ -14,9 +14,21 @@ An [Orca](https://github.com/stablyai/orca) plugin that opens the focused worksp
 
 ## Install
 
-1. Clone this repository.
-2. In Orca, open **Settings → Plugins → Development folders…** and add the cloned directory.
-3. For Remote Orca Servers, set **SSH host for Remote Orca Servers** in the plugin's settings to the `~/.ssh/config` host of the server.
+In Orca, open **Settings → Plugins**, install from the repository URL, and approve the access it asks for:
+
+```text
+https://github.com/kaito4681/orca-open-in-vscode
+```
+
+Or from the Orca CLI (it prints the `--approve` fingerprint to rerun with):
+
+```sh
+orca plugin install kaito4681/orca-open-in-vscode
+```
+
+Orca installs the newest version tag. Update later with `orca plugin update kaito4681.open-in-vscode`.
+
+For Remote Orca Servers, set **SSH host for Remote Orca Servers** in the plugin's settings to the `~/.ssh/config` host of the server.
 
 ## Shortcut conflict
 
