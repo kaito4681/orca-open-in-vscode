@@ -1,6 +1,6 @@
 // Opens the focused workspace in VS Code.
-// Workspaces on a Remote Orca Server open over Remote-SSH; local ones open directly.
-// The worker runs inside the desktop app, so it can start the local `code` CLI.
+// Workspaces on SSH targets and Remote Orca Servers open over Remote-SSH; local ones open directly.
+// The worker runs inside the desktop app, so it can start the local `code` and `orca` CLIs.
 import { spawn } from 'node:child_process'
 import { accessSync, constants } from 'node:fs'
 import { homedir } from 'node:os'
@@ -8,20 +8,18 @@ import { delimiter, join } from 'node:path'
 import type { OrcaWorkerApi } from 'orca/worker'
 
 const TITLE = 'Open in VS Code'
-const APP_CLI = 'Visual Studio Code.app/Contents/Resources/app/bin/code'
+const CODE_APP_CLI = 'Visual Studio Code.app/Contents/Resources/app/bin/code'
+const ORCA_APP_CLI = 'Orca.app/Contents/Resources/bin/orca'
 
 // Apps started from the GUI do not inherit the shell PATH, so also look in common places.
-function findCode(): string | null {
+function findExecutable(name: string, extra: string[]): string | null {
   const dirs = [
     ...(process.env.PATH ?? '').split(delimiter),
     '/opt/homebrew/bin',
-    '/usr/local/bin'
+    '/usr/local/bin',
+    join(homedir(), '.local', 'bin')
   ]
-  const candidates = [
-    ...dirs.filter(Boolean).map((dir) => join(dir, 'code')),
-    join('/Applications', APP_CLI),
-    join(homedir(), 'Applications', APP_CLI)
-  ]
+  const candidates = [...dirs.filter(Boolean).map((dir) => join(dir, name)), ...extra]
   for (const candidate of candidates) {
     try {
       accessSync(candidate, constants.X_OK)
@@ -33,14 +31,45 @@ function findCode(): string | null {
   return null
 }
 
-function run(executable: string, args: string[]): Promise<void> {
+const findCode = () =>
+  findExecutable('code', [
+    join('/Applications', CODE_APP_CLI),
+    join(homedir(), 'Applications', CODE_APP_CLI)
+  ])
+
+const findOrca = () =>
+  findExecutable('orca', [
+    join('/Applications', ORCA_APP_CLI),
+    join(homedir(), 'Applications', ORCA_APP_CLI)
+  ])
+
+// Runs a command and resolves with its stdout.
+function run(executable: string, args: string[], env = process.env): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = spawn(executable, args, { stdio: 'ignore' })
+    const child = spawn(executable, args, { env, stdio: ['ignore', 'pipe', 'ignore'] })
+    let stdout = ''
+    child.stdout.setEncoding('utf8')
+    child.stdout.on('data', (chunk: string) => (stdout += chunk))
     child.once('error', reject)
-    child.once('exit', (code) =>
-      code === 0 ? resolve() : reject(new Error(`code exited with ${code}`))
+    child.once('close', (code) =>
+      code === 0 ? resolve(stdout) : reject(new Error(`${executable} exited with ${code}`))
     )
   })
+}
+
+type HostRow = { kind: string; id: string; name: string }
+
+// Orca names an SSH target after its ~/.ssh/config host when it imports one, and
+// `orca host list` maps the target id in `ssh:<id>` to that name.
+async function sshTargetName(targetId: string): Promise<string | null> {
+  const orcaCli = findOrca()
+  if (!orcaCli) throw new Error('The orca CLI was not found.')
+  // Ask this machine's Orca, never a paired server a shell variable might select.
+  const env = { ...process.env }
+  for (const key of ['ORCA_ENVIRONMENT', 'ORCA_PAIRING_CODE', 'ORCA_REMOTE_PAIRING']) delete env[key]
+  const output = await run(orcaCli, ['host', 'list', '--json'], env)
+  const hosts: HostRow[] = JSON.parse(output)?.result?.hosts ?? []
+  return hosts.find((host) => host.kind === 'ssh' && host.id === targetId)?.name ?? null
 }
 
 export default function activate(orca: OrcaWorkerApi): void {
@@ -62,12 +91,15 @@ export default function activate(orca: OrcaWorkerApi): void {
       }
 
       const hostId = workspace.hostId ?? 'local'
-      if (hostId.startsWith('ssh:')) {
-        await notify(TITLE, 'Use Open in for SSH workspaces.')
-        return
-      }
       const args: string[] = []
-      if (hostId.startsWith('runtime:')) {
+      if (hostId.startsWith('ssh:')) {
+        const sshHost = await sshTargetName(hostId.slice('ssh:'.length))
+        if (!sshHost) {
+          await notify(TITLE, `Could not find the SSH target ${hostId}.`)
+          return
+        }
+        args.push('--remote', `ssh-remote+${sshHost}`)
+      } else if (hostId.startsWith('runtime:')) {
         const { settings } = await orca.host.call('settings.get', {})
         const sshHost = String(settings.remoteSshHost ?? '').trim()
         if (!sshHost) {

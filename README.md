@@ -5,14 +5,15 @@ An [Orca](https://github.com/stablyai/orca) plugin that opens the focused worksp
 Built for macOS. On Linux it uses `code` from `PATH` and the shortcut is `Ctrl+Shift+O`; Windows is not supported.
 
 - Local workspaces open directly.
-- Workspaces on a Remote Orca Server open over [Remote-SSH](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-ssh), using the SSH host you set.
-- SSH workspaces are not handled; use the workspace's built-in **Open in** menu for them.
+- Workspaces on an SSH target open over [Remote-SSH](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-ssh), using the target's name as the SSH host. Targets Orca imported from `~/.ssh/config` are named after their host; give a target you added by hand the name of a `~/.ssh/config` host.
+- Workspaces on a Remote Orca Server open over Remote-SSH, using the SSH host you set.
 
 ## Requirements
 
 - Orca 1.4.248 or later
 - VS Code with the `code` CLI (found on `PATH`, in `/opt/homebrew/bin` or `/usr/local/bin`, or inside `Visual Studio Code.app`)
-- For Remote Orca Servers: the Remote-SSH extension and a host in `~/.ssh/config` that reaches the server
+- For SSH targets and Remote Orca Servers: the Remote-SSH extension and a host in `~/.ssh/config` that reaches the machine
+- For SSH targets: Orca's `orca` CLI (on `PATH`, in `/usr/local/bin` or `~/.local/bin`, or inside `Orca.app`), which the plugin asks for the target's name
 
 ## Install
 
