@@ -1,12 +1,27 @@
-# Open in VS Code (Orca plugin)
+# Open in VS Code
 
-Opens the focused Orca workspace in VS Code with `Cmd+Shift+O`.
-Workspaces on a Remote Orca Server are opened over Remote-SSH (`ssh-remote+lab`); local workspaces open directly.
+An [Orca](https://github.com/stablyai/orca) plugin that opens the focused workspace in VS Code with `Cmd+Shift+O` (`Ctrl+Shift+O` on Linux and Windows).
+
+- Local workspaces open directly.
+- Workspaces on a Remote Orca Server open over [Remote-SSH](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-ssh), using the SSH host you set.
+- SSH workspaces are not handled; use Orca's built-in **Open in** for them.
+
+## Requirements
+
+- Orca 1.4.248 or later
+- VS Code with the `code` CLI (found on `PATH`, in `/opt/homebrew/bin` or `/usr/local/bin`, or inside `Visual Studio Code.app`)
+- For Remote Orca Servers: the Remote-SSH extension and a host in `~/.ssh/config` that reaches the server
 
 ## Install
 
-Orca → Settings → Plugins → Development folders… → add this directory.
+1. Clone this repository.
+2. In Orca, open **Settings → Plugins → Development folders…** and add the cloned directory.
+3. For Remote Orca Servers, set **SSH host for Remote Orca Servers** in the plugin's settings to the `~/.ssh/config` host of the server.
 
-`Cmd+Shift+O` is also Orca's default for "Open markdown tab"; unbind it in Settings → Shortcuts if the plugin shortcut does not fire.
+## Shortcut conflict
 
-Change `REMOTE_SSH_HOST` in `src/worker.ts` to the `~/.ssh/config` host of your server.
+`Cmd+Shift+O` is also Orca's default for **Open markdown tab**. If the shortcut opens a markdown tab instead, unbind or rebind that command in **Settings → Shortcuts**.
+
+## License
+
+MIT

@@ -1,13 +1,16 @@
+// Opens the focused workspace in VS Code.
+// Workspaces on a Remote Orca Server open over Remote-SSH; local ones open directly.
+// The worker runs inside the desktop app, so it can start the local `code` CLI.
 import { spawn } from 'node:child_process'
 import { accessSync, constants } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import type { OrcaWorkerApi } from 'orca/worker'
 
-const REMOTE_SSH_HOST = 'lab'
-
+const TITLE = 'Open in VS Code'
 const APP_CLI = 'Visual Studio Code.app/Contents/Resources/app/bin/code'
 
+// Apps started from the GUI do not inherit the shell PATH, so also look in common places.
 function findCode(): string | null {
   const dirs = [
     ...(process.env.PATH ?? '').split(delimiter),
@@ -24,6 +27,7 @@ function findCode(): string | null {
       accessSync(candidate, constants.X_OK)
       return candidate
     } catch {
+      // Try the next candidate.
     }
   }
   return null
@@ -47,28 +51,35 @@ export default function activate(orca: OrcaWorkerApi): void {
     try {
       const context = await orca.host.call('workspace.readContext', {})
       if (!context?.workspaceId) {
-        await notify('Open in VS Code', 'No workspace is focused.')
+        await notify(TITLE, 'No workspace is focused.')
         return
       }
       const { workspaces } = await orca.host.call('workspace.list', {})
       const workspace = workspaces.find((entry) => entry.id === context.workspaceId)
       if (!workspace?.path) {
-        await notify('Open in VS Code', 'Could not find the focused workspace.')
-        return
-      }
-
-      const code = findCode()
-      if (!code) {
-        await notify('Open in VS Code', 'The code CLI was not found.')
+        await notify(TITLE, 'Could not find the focused workspace.')
         return
       }
 
       const hostId = workspace.hostId ?? 'local'
-      const args = hostId.startsWith('runtime:')
-        ? ['--remote', `ssh-remote+${REMOTE_SSH_HOST}`]
-        : []
       if (hostId.startsWith('ssh:')) {
-        await notify('Open in VS Code', 'Use Open in for SSH workspaces.')
+        await notify(TITLE, 'Use Open in for SSH workspaces.')
+        return
+      }
+      const args: string[] = []
+      if (hostId.startsWith('runtime:')) {
+        const { settings } = await orca.host.call('settings.get', {})
+        const sshHost = String(settings.remoteSshHost ?? '').trim()
+        if (!sshHost) {
+          await notify(TITLE, 'Set "SSH host for Remote Orca Servers" in the plugin settings.')
+          return
+        }
+        args.push('--remote', `ssh-remote+${sshHost}`)
+      }
+
+      const code = findCode()
+      if (!code) {
+        await notify(TITLE, 'The code CLI was not found.')
         return
       }
       orca.log(`opening ${workspace.path} on ${hostId}`)
@@ -76,7 +87,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       orca.log(`failed: ${message}`)
-      await notify('Open in VS Code failed', message)
+      await notify(`${TITLE} failed`, message)
     }
   })
 }

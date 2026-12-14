@@ -3,7 +3,7 @@
   "manifestVersion": 2,
   "id": "open-in-vscode",
   "name": "Open in VS Code",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Opens the focused workspace in VS Code, over Remote-SSH for workspaces on a Remote Orca Server.",
   "engines": {
     "orca": ">=1.4.248"
@@ -11,7 +11,17 @@
   "execution": "trusted-worker",
   "pluginApi": 1,
   "main": "src/worker.ts",
-  "capabilities": [{ "kind": "workspace:read" }, { "kind": "notifications:show" }],
+  "capabilities": [
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "notifications:show"
+    },
+    {
+      "kind": "settings:own"
+    }
+  ],
   "contributes": {
     "commands": [
       {
@@ -25,6 +35,16 @@
         "command": "openInVscode",
         "key": "Mod+Shift+O",
         "when": "workspace"
+      }
+    ],
+    "settings": [
+      {
+        "key": "remoteSshHost",
+        "title": "SSH host for Remote Orca Servers",
+        "type": "string",
+        "default": "",
+        "description": "Host from ~/.ssh/config that VS Code Remote-SSH uses to open workspaces on a Remote Orca Server.",
+        "placeholder": "my-server"
       }
     ]
   }
