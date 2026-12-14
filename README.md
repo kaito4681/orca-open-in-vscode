@@ -29,9 +29,23 @@ Or from the Orca CLI (it prints the `--approve` fingerprint to rerun with):
 orca plugin install kaito4681/orca-open-in-vscode
 ```
 
-Orca installs the newest version tag. Update later with `orca plugin update kaito4681.open-in-vscode`.
+Orca installs the newest version tag.
 
 For Remote Orca Servers, set **SSH host for Remote Orca Servers** in the plugin's settings to the `~/.ssh/config` host of the server.
+
+## Update
+
+Orca updates the plugin to the newest version tag. Any of these works:
+
+- **Settings → Plugins**: press the update button on the plugin's row, or use **Updates** / **Update all…** at the top of the list.
+- **Automatically**: turn on **Update plugins automatically** in the settings menu of **Settings → Plugins**.
+- **CLI**:
+
+  ```sh
+  orca plugin update kaito4681.open-in-vscode
+  ```
+
+An update that asks for more access than the installed version stops at **Update needs review** until you approve it. From the CLI, rerun the command it prints with `--approve <fingerprint>`.
 
 ## Shortcut conflict
 
