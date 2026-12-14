@@ -1,10 +1,12 @@
 # Open in VS Code
 
-An [Orca](https://github.com/stablyai/orca) plugin that opens the focused workspace in VS Code with `Cmd+Shift+O` (`Ctrl+Shift+O` on Linux and Windows).
+An [Orca](https://github.com/stablyai/orca) plugin that opens the focused workspace in VS Code with `Cmd+Shift+O`.
+
+Built for macOS. On Linux it uses `code` from `PATH` and the shortcut is `Ctrl+Shift+O`; Windows is not supported.
 
 - Local workspaces open directly.
 - Workspaces on a Remote Orca Server open over [Remote-SSH](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-ssh), using the SSH host you set.
-- SSH workspaces are not handled; use Orca's built-in **Open in** for them.
+- SSH workspaces are not handled; use the workspace's built-in **Open in** menu for them.
 
 ## Requirements
 
@@ -14,7 +16,7 @@ An [Orca](https://github.com/stablyai/orca) plugin that opens the focused worksp
 
 ## Install
 
-In Orca, open **Settings → Plugins**, install from the repository URL, and approve the access it asks for:
+In Orca, open **Settings → Plugins → Add plugin → From a Git URL…**, enter this as the **Repository URL**, and approve the access it asks for:
 
 ```text
 https://github.com/kaito4681/orca-open-in-vscode
@@ -32,7 +34,7 @@ For Remote Orca Servers, set **SSH host for Remote Orca Servers** in the plugin'
 
 ## Shortcut conflict
 
-`Cmd+Shift+O` is also Orca's default for **Open markdown tab**. If the shortcut opens a markdown tab instead, unbind or rebind that command in **Settings → Shortcuts**.
+`Cmd+Shift+O` is also Orca's default for **Open markdown tab**. While the plugin is enabled, its shortcut replaces that one (Orca lists this when you approve the plugin). To keep opening markdown tabs from the keyboard, give **Open markdown tab** another shortcut in **Settings → Shortcuts**.
 
 ## License
 
