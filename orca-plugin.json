@@ -1,0 +1,31 @@
+{
+  "$schema": "https://raw.githubusercontent.com/stablyai/orca/main/docs/schemas/plugins/orca-plugin.v2.schema.json",
+  "manifestVersion": 2,
+  "id": "open-in-vscode",
+  "name": "Open in VS Code",
+  "version": "0.1.0",
+  "description": "Opens the focused workspace in VS Code, over Remote-SSH for workspaces on a Remote Orca Server.",
+  "engines": {
+    "orca": ">=1.4.248"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "capabilities": [{ "kind": "workspace:read" }, { "kind": "notifications:show" }],
+  "contributes": {
+    "commands": [
+      {
+        "id": "openInVscode",
+        "title": "Open workspace in VS Code",
+        "when": "workspace"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "openInVscode",
+        "key": "Mod+Shift+O",
+        "when": "workspace"
+      }
+    ]
+  }
+}
