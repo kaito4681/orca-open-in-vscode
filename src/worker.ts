@@ -72,30 +72,76 @@ async function sshTargetName(targetId: string): Promise<string | null> {
   return hosts.find((host) => host.kind === 'ssh' && host.id === targetId)?.name ?? null
 }
 
+type ListedWorkspace = { id: string; path: string; hostId: string | null }
+export type FocusedWorkspace = { path: string; hostId: string }
+
+// The separators of Orca's worktree ids: `<repoId>::<path>`, and `::workspace:<uuid>` after the
+// path of a folder workspace's extra session.
+const WORKTREE_ID_SEPARATOR = '::'
+const FOLDER_INSTANCE_SUFFIX = /::workspace:[0-9a-f-]{36}$/
+
+/**
+ * The path and host of the focused workspace. `workspace.list` lists only the workspaces this
+ * Orca keeps itself (local and SSH targets). A workspace on a Remote Orca Server is missing from
+ * it, and `workspace.readContext` names it by the server's raw id, `<repoId>::<path>`, which still
+ * holds its path on the server.
+ */
+export function resolveFocusedWorkspace(
+  workspaceId: string,
+  workspaces: readonly ListedWorkspace[]
+): FocusedWorkspace | null {
+  const listed = workspaces.find((entry) => entry.id === workspaceId)
+  if (listed) return listed.path ? { path: listed.path, hostId: listed.hostId ?? 'local' } : null
+  // `identity:` and `folder:` ids hold no path.
+  if (workspaceId.startsWith('identity:') || workspaceId.startsWith('folder:')) return null
+  const separator = workspaceId.indexOf(WORKTREE_ID_SEPARATOR)
+  if (separator <= 0) return null
+  const path = workspaceId.slice(separator + WORKTREE_ID_SEPARATOR.length).replace(FOLDER_INSTANCE_SUFFIX, '')
+  return path.startsWith('/') ? { path, hostId: 'runtime:' } : null
+}
+
 export default function activate(orca: OrcaWorkerApi): void {
-  const notify = (title: string, body: string) =>
-    orca.host.call('notifications.show', { title, body }).catch(() => undefined)
+  const notify = async (title: string, body: string) => {
+    try {
+      const result = await orca.host.call('notifications.show', { title, body })
+      if (!result.delivered) orca.log(`notification not delivered: ${body}`)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      orca.log(`notification failed: ${message}`)
+    }
+  }
+  // Logs why the command stopped, so `orca plugin logs` shows it even when no banner appears.
+  const stop = async (title: string, body: string) => {
+    orca.log(`stopped: ${body}`)
+    await notify(title, body)
+  }
 
   orca.commands.register('openInVscode', async () => {
     try {
       const context = await orca.host.call('workspace.readContext', {})
       if (!context?.workspaceId) {
-        await notify(TITLE, 'No workspace is focused.')
+        await stop(TITLE, 'No workspace is focused.')
         return
       }
       const { workspaces } = await orca.host.call('workspace.list', {})
-      const workspace = workspaces.find((entry) => entry.id === context.workspaceId)
-      if (!workspace?.path) {
-        await notify(TITLE, 'Could not find the focused workspace.')
+      const workspace = resolveFocusedWorkspace(context.workspaceId, workspaces)
+      if (!workspace) {
+        const listed = workspaces.some((entry) => entry.id === context.workspaceId)
+        orca.log(
+          listed
+            ? `focused workspace ${context.workspaceId} has no path in workspace.list`
+            : `focused workspace ${context.workspaceId} is not in workspace.list (${workspaces.length} rows) and its id holds no path`
+        )
+        await stop(TITLE, 'Could not find the focused workspace.')
         return
       }
 
-      const hostId = workspace.hostId ?? 'local'
+      const { hostId } = workspace
       const args: string[] = []
       if (hostId.startsWith('ssh:')) {
         const sshHost = await sshTargetName(hostId.slice('ssh:'.length))
         if (!sshHost) {
-          await notify(TITLE, `Could not find the SSH target ${hostId}.`)
+          await stop(TITLE, `Could not find the SSH target ${hostId}.`)
           return
         }
         args.push('--remote', `ssh-remote+${sshHost}`)
@@ -103,7 +149,7 @@ export default function activate(orca: OrcaWorkerApi): void {
         const { settings } = await orca.host.call('settings.get', {})
         const sshHost = String(settings.remoteSshHost ?? '').trim()
         if (!sshHost) {
-          await notify(TITLE, 'Set "SSH host for Remote Orca Servers" in the plugin settings.')
+          await stop(TITLE, 'Set "SSH host for Remote Orca Servers" in the plugin settings.')
           return
         }
         args.push('--remote', `ssh-remote+${sshHost}`)
@@ -111,7 +157,7 @@ export default function activate(orca: OrcaWorkerApi): void {
 
       const code = findCode()
       if (!code) {
-        await notify(TITLE, 'The code CLI was not found.')
+        await stop(TITLE, 'The code CLI was not found.')
         return
       }
       orca.log(`opening ${workspace.path} on ${hostId}`)
