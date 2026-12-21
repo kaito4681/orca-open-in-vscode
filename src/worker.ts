@@ -59,17 +59,68 @@ function run(executable: string, args: string[], env = process.env): Promise<str
 
 type HostRow = { kind: string; id: string; name: string }
 
-// Orca names an SSH target after its ~/.ssh/config host when it imports one, and
-// `orca host list` maps the target id in `ssh:<id>` to that name.
-async function sshTargetName(targetId: string): Promise<string | null> {
+// Runs this machine's `orca` CLI and parses its JSON result.
+async function orcaJson(args: string[]): Promise<any> {
   const orcaCli = findOrca()
   if (!orcaCli) throw new Error('The orca CLI was not found.')
   // Ask this machine's Orca, never a paired server a shell variable might select.
   const env = { ...process.env }
   for (const key of ['ORCA_ENVIRONMENT', 'ORCA_PAIRING_CODE', 'ORCA_REMOTE_PAIRING']) delete env[key]
-  const output = await run(orcaCli, ['host', 'list', '--json'], env)
-  const hosts: HostRow[] = JSON.parse(output)?.result?.hosts ?? []
+  return JSON.parse(await run(orcaCli, [...args, '--json'], env))?.result
+}
+
+// Orca names an SSH target after its ~/.ssh/config host when it imports one, and
+// `orca host list` maps the target id in `ssh:<id>` to that name.
+async function sshTargetName(targetId: string): Promise<string | null> {
+  const hosts: HostRow[] = (await orcaJson(['host', 'list']))?.hosts ?? []
   return hosts.find((host) => host.kind === 'ssh' && host.id === targetId)?.name ?? null
+}
+
+export type PairedEnvironment = {
+  id: string
+  name?: string
+  preferredEndpointId?: string
+  endpoints?: { id?: string; endpoint?: string }[]
+}
+
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]'])
+
+/**
+ * The machine a paired Orca server runs on, from the address Orca dials it at (`ws://<host>:<port>`).
+ * The preferred endpoint goes first. Loopback addresses (an SSH tunnel) and Relay endpoints name
+ * no machine, so they are skipped.
+ */
+export function environmentHost(environment: PairedEnvironment): string | null {
+  const endpoints = [...(environment.endpoints ?? [])].sort(
+    (a, b) =>
+      Number(b.id === environment.preferredEndpointId) - Number(a.id === environment.preferredEndpointId)
+  )
+  for (const { endpoint } of endpoints) {
+    let url: URL
+    try {
+      url = new URL(endpoint ?? '')
+    } catch {
+      continue
+    }
+    if (url.protocol !== 'ws:' && url.protocol !== 'wss:') continue
+    const host = url.hostname
+    if (host && !LOOPBACK_HOSTS.has(host) && !host.startsWith('127.')) return host.replace(/^\[|\]$/g, '')
+  }
+  return null
+}
+
+/**
+ * The SSH host for a workspace on a paired Orca server. `hostId` is `runtime:<environment id>`,
+ * or `runtime:` when the id is unknown; then every paired server must point at the same machine.
+ */
+export function remoteServerHost(hostId: string, environments: readonly PairedEnvironment[]): string | null {
+  const environmentId = hostId.slice('runtime:'.length)
+  const candidates = environmentId
+    ? environments.filter((environment) => environment.id === environmentId)
+    : environments
+  const hosts = new Set(candidates.map(environmentHost))
+  if (hosts.size !== 1) return null
+  return [...hosts][0]
 }
 
 type ListedWorkspace = { id: string; path: string; hostId: string | null }
@@ -147,7 +198,17 @@ export default function activate(orca: OrcaWorkerApi): void {
         args.push('--remote', `ssh-remote+${sshHost}`)
       } else if (hostId.startsWith('runtime:')) {
         const { settings } = await orca.host.call('settings.get', {})
-        const sshHost = String(settings.remoteSshHost ?? '').trim()
+        let sshHost = String(settings.remoteSshHost ?? '').trim()
+        if (!sshHost) {
+          const environments: PairedEnvironment[] =
+            (await orcaJson(['environment', 'list']))?.environments ?? []
+          sshHost = remoteServerHost(hostId, environments) ?? ''
+          orca.log(
+            sshHost
+              ? `using ${sshHost}, the address of the paired Orca server, as the SSH host`
+              : `no single SSH host found among ${environments.length} paired Orca servers`
+          )
+        }
         if (!sshHost) {
           await stop(TITLE, 'Set "SSH host for Remote Orca Servers" in the plugin settings.')
           return

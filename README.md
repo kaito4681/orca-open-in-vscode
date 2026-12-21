@@ -6,7 +6,7 @@ macOS only. It is not tested on Linux or Windows.
 
 - Local workspaces open directly.
 - Workspaces on an SSH target open over [Remote-SSH](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-ssh), using the target's name as the SSH host. Targets Orca imported from `~/.ssh/config` are named after their host; give a target you added by hand the name of a `~/.ssh/config` host.
-- Workspaces on a Remote Orca Server open over Remote-SSH, using the SSH host you set.
+- Workspaces on a Remote Orca Server open over Remote-SSH. The SSH host is the one you set, or else the address Orca connects to the server at.
 
 ## Requirements
 
@@ -31,7 +31,7 @@ orca plugin install kaito4681/orca-open-in-vscode
 
 Orca installs the newest version tag.
 
-For Remote Orca Servers, set **SSH host for Remote Orca Servers** in the plugin's settings to the `~/.ssh/config` host of the server.
+For Remote Orca Servers, the plugin uses the address Orca connects to the server at (for example `100.109.145.96`) as the SSH host. Your `~/.ssh/config` must let `ssh <that address>` log in. To use another host, set **SSH host for Remote Orca Servers** in the plugin's settings to a `~/.ssh/config` host of the server.
 
 ## Update
 
