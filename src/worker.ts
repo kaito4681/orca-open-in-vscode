@@ -126,7 +126,12 @@ export default function activate(orca: OrcaWorkerApi): void {
       const { workspaces } = await orca.host.call('workspace.list', {})
       const workspace = resolveFocusedWorkspace(context.workspaceId, workspaces)
       if (!workspace) {
-        orca.log(`focused workspace ${context.workspaceId} is not in workspace.list (${workspaces.length} rows)`)
+        const listed = workspaces.some((entry) => entry.id === context.workspaceId)
+        orca.log(
+          listed
+            ? `focused workspace ${context.workspaceId} has no path in workspace.list`
+            : `focused workspace ${context.workspaceId} is not in workspace.list (${workspaces.length} rows) and its id holds no path`
+        )
         await stop(TITLE, 'Could not find the focused workspace.')
         return
       }
