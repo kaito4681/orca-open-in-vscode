@@ -43,7 +43,7 @@
         "title": "SSH host for Remote Orca Servers",
         "type": "string",
         "default": "",
-        "description": "Host from ~/.ssh/config that VS Code Remote-SSH uses to open workspaces on a Remote Orca Server.",
+        "description": "Optional. Host from ~/.ssh/config that VS Code Remote-SSH uses to open workspaces on a Remote Orca Server. When empty, the plugin uses the address Orca connects to the server at (for example 100.109.145.96), so ~/.ssh/config must let ssh log in to that address.",
         "placeholder": "my-server"
       }
     ]
