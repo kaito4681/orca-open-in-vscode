@@ -43,19 +43,29 @@ const findOrca = () =>
     join(homedir(), 'Applications', ORCA_APP_CLI)
   ])
 
-// Runs a command and resolves with its stdout.
-function run(executable: string, args: string[], env = process.env): Promise<string> {
+// Runs a command and resolves with its stdout; `timeoutMs` stops one that hangs.
+function run(executable: string, args: string[], env = process.env, timeoutMs?: number): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = spawn(executable, args, { env, stdio: ['ignore', 'pipe', 'ignore'] })
+    const timer = timeoutMs
+      ? setTimeout(() => {
+          child.kill()
+          reject(new Error(`${executable} ${args.join(' ')} timed out`))
+        }, timeoutMs)
+      : undefined
     let stdout = ''
     child.stdout.setEncoding('utf8')
     child.stdout.on('data', (chunk: string) => (stdout += chunk))
     child.once('error', reject)
-    child.once('close', (code) =>
+    child.once('close', (code) => {
+      clearTimeout(timer)
       code === 0 ? resolve(stdout) : reject(new Error(`${executable} exited with ${code}`))
-    )
+    })
   })
 }
+
+// A paired server that does not answer must not keep the command waiting.
+const ORCA_CLI_TIMEOUT_MS = 15_000
 
 type HostRow = { kind: string; id: string; name: string }
 
@@ -66,7 +76,7 @@ async function orcaJson(args: string[]): Promise<any> {
   // Ask this machine's Orca, never a paired server a shell variable might select.
   const env = { ...process.env }
   for (const key of ['ORCA_ENVIRONMENT', 'ORCA_PAIRING_CODE', 'ORCA_REMOTE_PAIRING']) delete env[key]
-  return JSON.parse(await run(orcaCli, [...args, '--json'], env))?.result
+  return JSON.parse(await run(orcaCli, [...args, '--json'], env, ORCA_CLI_TIMEOUT_MS))?.result
 }
 
 // Orca names an SSH target after its ~/.ssh/config host when it imports one, and
@@ -153,6 +163,34 @@ export function resolveFocusedWorkspace(
   return path.startsWith('/') ? { path, hostId: 'runtime:' } : null
 }
 
+type ShownWorktree = { path?: string; hostId?: string | null } | null | undefined
+
+/**
+ * A focused workspace that `workspace.list` leaves out and whose id holds no path, such as a
+ * folder workspace (`folder:<uuid>`) on a paired Orca server, looked up on each paired server.
+ * Only a workspace on the server's own machine counts: one on an SSH target of that server is
+ * not on the machine Remote-SSH reaches through the server's address.
+ */
+export async function findOnPairedServers(
+  workspaceId: string,
+  environments: readonly PairedEnvironment[],
+  show: (environmentId: string, workspaceId: string) => Promise<ShownWorktree>
+): Promise<FocusedWorkspace | null> {
+  for (const environment of environments) {
+    let worktree: ShownWorktree
+    try {
+      worktree = await show(environment.id, workspaceId)
+    } catch {
+      continue
+    }
+    const host = worktree?.hostId ?? 'local'
+    if (worktree?.path?.startsWith('/') && host === 'local') {
+      return { path: worktree.path, hostId: `runtime:${environment.id}` }
+    }
+  }
+  return null
+}
+
 export default function activate(orca: OrcaWorkerApi): void {
   const notify = async (title: string, body: string) => {
     try {
@@ -176,15 +214,35 @@ export default function activate(orca: OrcaWorkerApi): void {
         await stop(TITLE, 'No workspace is focused.')
         return
       }
+      // Read once per run, and only when a workspace on a paired server needs it.
+      let environments: Promise<PairedEnvironment[]> | undefined
+      const pairedEnvironments = (): Promise<PairedEnvironment[]> =>
+        (environments ??= orcaJson(['environment', 'list']).then(
+          (result) => result?.environments ?? [],
+          (error: unknown) => {
+            const message = error instanceof Error ? error.message : String(error)
+            orca.log(`could not list paired Orca servers: ${message}`)
+            return []
+          }
+        ))
+
       const { workspaces } = await orca.host.call('workspace.list', {})
-      const workspace = resolveFocusedWorkspace(context.workspaceId, workspaces)
-      if (!workspace) {
-        const listed = workspaces.some((entry) => entry.id === context.workspaceId)
-        orca.log(
-          listed
-            ? `focused workspace ${context.workspaceId} has no path in workspace.list`
-            : `focused workspace ${context.workspaceId} is not in workspace.list (${workspaces.length} rows) and its id holds no path`
+      let workspace = resolveFocusedWorkspace(context.workspaceId, workspaces)
+      const listed = workspaces.some((entry) => entry.id === context.workspaceId)
+      if (!workspace && !listed) {
+        const servers = await pairedEnvironments()
+        workspace = await findOnPairedServers(context.workspaceId, servers, async (environmentId, id) =>
+          (await orcaJson(['worktree', 'show', '--environment', environmentId, '--worktree', id]))?.worktree
         )
+        if (!workspace) {
+          orca.log(
+            `focused workspace ${context.workspaceId} is not in workspace.list (${workspaces.length} rows), its id holds no path, and none of ${servers.length} paired Orca servers has it`
+          )
+        }
+      } else if (!workspace) {
+        orca.log(`focused workspace ${context.workspaceId} has no path in workspace.list`)
+      }
+      if (!workspace) {
         await stop(TITLE, 'Could not find the focused workspace.')
         return
       }
@@ -202,19 +260,12 @@ export default function activate(orca: OrcaWorkerApi): void {
         const { settings } = await orca.host.call('settings.get', {})
         let sshHost = String(settings.remoteSshHost ?? '').trim()
         if (!sshHost) {
-          let environments: PairedEnvironment[] = []
-          try {
-            environments = (await orcaJson(['environment', 'list']))?.environments ?? []
-          } catch (error) {
-            // Without the CLI, the setting is the only way left, so fall through to its message.
-            const message = error instanceof Error ? error.message : String(error)
-            orca.log(`could not list paired Orca servers: ${message}`)
-          }
-          sshHost = remoteServerHost(hostId, environments) ?? ''
+          const servers = await pairedEnvironments()
+          sshHost = remoteServerHost(hostId, servers) ?? ''
           orca.log(
             sshHost
               ? `using ${sshHost}, the address of the paired Orca server, as the SSH host`
-              : `no single SSH host found among ${environments.length} paired Orca servers`
+              : `no single SSH host found among ${servers.length} paired Orca servers`
           )
         }
         if (!sshHost) {
