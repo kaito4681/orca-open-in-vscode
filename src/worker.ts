@@ -72,6 +72,34 @@ async function sshTargetName(targetId: string): Promise<string | null> {
   return hosts.find((host) => host.kind === 'ssh' && host.id === targetId)?.name ?? null
 }
 
+type ListedWorkspace = { id: string; path: string; hostId: string | null }
+export type FocusedWorkspace = { path: string; hostId: string }
+
+// The separators of Orca's worktree ids: `<repoId>::<path>`, and `::workspace:<uuid>` after the
+// path of a folder workspace's extra session.
+const WORKTREE_ID_SEPARATOR = '::'
+const FOLDER_INSTANCE_SUFFIX = /::workspace:[0-9a-f-]{36}$/
+
+/**
+ * The path and host of the focused workspace. `workspace.list` lists only the workspaces this
+ * Orca keeps itself (local and SSH targets). A workspace on a Remote Orca Server is missing from
+ * it, and `workspace.readContext` names it by the server's raw id, `<repoId>::<path>`, which still
+ * holds its path on the server.
+ */
+export function resolveFocusedWorkspace(
+  workspaceId: string,
+  workspaces: readonly ListedWorkspace[]
+): FocusedWorkspace | null {
+  const listed = workspaces.find((entry) => entry.id === workspaceId)
+  if (listed) return listed.path ? { path: listed.path, hostId: listed.hostId ?? 'local' } : null
+  // `identity:` and `folder:` ids hold no path.
+  if (workspaceId.startsWith('identity:') || workspaceId.startsWith('folder:')) return null
+  const separator = workspaceId.indexOf(WORKTREE_ID_SEPARATOR)
+  if (separator <= 0) return null
+  const path = workspaceId.slice(separator + WORKTREE_ID_SEPARATOR.length).replace(FOLDER_INSTANCE_SUFFIX, '')
+  return path.startsWith('/') ? { path, hostId: 'runtime:' } : null
+}
+
 export default function activate(orca: OrcaWorkerApi): void {
   const notify = async (title: string, body: string) => {
     try {
@@ -96,15 +124,14 @@ export default function activate(orca: OrcaWorkerApi): void {
         return
       }
       const { workspaces } = await orca.host.call('workspace.list', {})
-      const workspace = workspaces.find((entry) => entry.id === context.workspaceId)
-      if (!workspace?.path) {
-        // The id says which host the focused workspace is on when workspace.list leaves it out.
+      const workspace = resolveFocusedWorkspace(context.workspaceId, workspaces)
+      if (!workspace) {
         orca.log(`focused workspace ${context.workspaceId} is not in workspace.list (${workspaces.length} rows)`)
         await stop(TITLE, 'Could not find the focused workspace.')
         return
       }
 
-      const hostId = workspace.hostId ?? 'local'
+      const { hostId } = workspace
       const args: string[] = []
       if (hostId.startsWith('ssh:')) {
         const sshHost = await sshTargetName(hostId.slice('ssh:'.length))
