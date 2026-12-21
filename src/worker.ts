@@ -174,15 +174,21 @@ type ShownWorktree = { path?: string; hostId?: string | null } | null | undefine
 export async function findOnPairedServers(
   workspaceId: string,
   environments: readonly PairedEnvironment[],
-  show: (environmentId: string, workspaceId: string) => Promise<ShownWorktree>
+  show: (environmentId: string, workspaceId: string) => Promise<ShownWorktree>,
+  onError: (environmentId: string, error: unknown) => void = () => undefined
 ): Promise<FocusedWorkspace | null> {
-  for (const environment of environments) {
-    let worktree: ShownWorktree
-    try {
-      worktree = await show(environment.id, workspaceId)
-    } catch {
+  // All at once, so offline servers cost one timeout rather than one each; the first match in
+  // environment order still wins.
+  const answers = await Promise.allSettled(
+    environments.map((environment) => show(environment.id, workspaceId))
+  )
+  for (const [index, answer] of answers.entries()) {
+    const environment = environments[index]
+    if (answer.status === 'rejected') {
+      onError(environment.id, answer.reason)
       continue
     }
+    const worktree = answer.value
     const host = worktree?.hostId ?? 'local'
     if (worktree?.path?.startsWith('/') && host === 'local') {
       return { path: worktree.path, hostId: `runtime:${environment.id}` }
@@ -231,8 +237,16 @@ export default function activate(orca: OrcaWorkerApi): void {
       const listed = workspaces.some((entry) => entry.id === context.workspaceId)
       if (!workspace && !listed) {
         const servers = await pairedEnvironments()
-        workspace = await findOnPairedServers(context.workspaceId, servers, async (environmentId, id) =>
-          (await orcaJson(['worktree', 'show', '--environment', environmentId, '--worktree', id]))?.worktree
+        workspace = await findOnPairedServers(
+          context.workspaceId,
+          servers,
+          async (environmentId, id) =>
+            (await orcaJson(['worktree', 'show', '--environment', environmentId, '--worktree', id]))
+              ?.worktree,
+          (environmentId, error) => {
+            const message = error instanceof Error ? error.message : String(error)
+            orca.log(`worktree show on paired Orca server ${environmentId} failed: ${message}`)
+          }
         )
         if (!workspace) {
           orca.log(

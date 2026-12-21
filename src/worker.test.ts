@@ -149,3 +149,33 @@ test("a paired server's workspace on its own SSH target or without a path is not
   assert.equal(await findOnPairedServers('folder:1', [lab], async () => null), null)
   assert.equal(await findOnPairedServers('folder:1', [], async () => ({ path: '/a' })), null)
 })
+
+test('paired servers are asked at once, failures are reported, and environment order wins', async () => {
+  const started: string[] = []
+  const errors: string[] = []
+  const servers = [{ id: 'slow' }, { id: 'down' }, { id: 'fast' }]
+  const found = await findOnPairedServers(
+    'folder:1',
+    servers,
+    async (environmentId) => {
+      started.push(environmentId)
+      if (environmentId === 'down') throw new Error('timed out')
+      await new Promise((resolve) => setTimeout(resolve, environmentId === 'slow' ? 50 : 0))
+      return { path: `/srv/${environmentId}`, hostId: 'local' }
+    },
+    (environmentId, error) => errors.push(`${environmentId}: ${(error as Error).message}`)
+  )
+  assert.deepEqual(started, ['slow', 'down', 'fast'])
+  assert.deepEqual(found, { path: '/srv/slow', hostId: 'runtime:slow' })
+  assert.deepEqual(errors, [])
+  const missing = await findOnPairedServers(
+    'folder:1',
+    [{ id: 'down' }],
+    async () => {
+      throw new Error('timed out')
+    },
+    (environmentId, error) => errors.push(`${environmentId}: ${(error as Error).message}`)
+  )
+  assert.equal(missing, null)
+  assert.deepEqual(errors, ['down: timed out'])
+})
