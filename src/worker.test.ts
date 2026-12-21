@@ -96,3 +96,20 @@ test('an unknown server is used only when every paired server is the same machin
   )
   assert.equal(remoteServerHost('runtime:', []), null)
 })
+
+test('IPv6 endpoint hosts are skipped', () => {
+  assert.equal(
+    environmentHost({ id: 'e', endpoints: [{ endpoint: 'ws://[fd7a:115c:a1e0::1]:6768' }] }),
+    null
+  )
+  assert.equal(
+    environmentHost({
+      id: 'e',
+      endpoints: [
+        { endpoint: 'ws://[fd7a:115c:a1e0::1]:6768' },
+        { endpoint: 'ws://100.109.145.96:6768' }
+      ]
+    }),
+    '100.109.145.96'
+  )
+})

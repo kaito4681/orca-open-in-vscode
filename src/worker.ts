@@ -83,12 +83,12 @@ export type PairedEnvironment = {
   endpoints?: { id?: string; endpoint?: string }[]
 }
 
-const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]'])
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1'])
 
 /**
  * The machine a paired Orca server runs on, from the address Orca dials it at (`ws://<host>:<port>`).
  * The preferred endpoint goes first. Loopback addresses (an SSH tunnel) and Relay endpoints name
- * no machine, so they are skipped.
+ * no machine, and IPv6 addresses do not fit Remote-SSH's host field, so they are skipped.
  */
 export function environmentHost(environment: PairedEnvironment): string | null {
   const endpoints = [...(environment.endpoints ?? [])].sort(
@@ -104,7 +104,9 @@ export function environmentHost(environment: PairedEnvironment): string | null {
     }
     if (url.protocol !== 'ws:' && url.protocol !== 'wss:') continue
     const host = url.hostname
-    if (host && !LOOPBACK_HOSTS.has(host) && !host.startsWith('127.')) return host.replace(/^\[|\]$/g, '')
+    // An IPv6 address would put colons in Remote-SSH's `ssh-remote+<host>` authority.
+    if (host.startsWith('[')) continue
+    if (host && !LOOPBACK_HOSTS.has(host) && !host.startsWith('127.')) return host
   }
   return null
 }
@@ -200,8 +202,14 @@ export default function activate(orca: OrcaWorkerApi): void {
         const { settings } = await orca.host.call('settings.get', {})
         let sshHost = String(settings.remoteSshHost ?? '').trim()
         if (!sshHost) {
-          const environments: PairedEnvironment[] =
-            (await orcaJson(['environment', 'list']))?.environments ?? []
+          let environments: PairedEnvironment[] = []
+          try {
+            environments = (await orcaJson(['environment', 'list']))?.environments ?? []
+          } catch (error) {
+            // Without the CLI, the setting is the only way left, so fall through to its message.
+            const message = error instanceof Error ? error.message : String(error)
+            orca.log(`could not list paired Orca servers: ${message}`)
+          }
           sshHost = remoteServerHost(hostId, environments) ?? ''
           orca.log(
             sshHost
