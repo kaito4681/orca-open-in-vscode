@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  codeArgs,
   environmentHost,
   findOnPairedServers,
+  remoteFolderUri,
   remoteServerHost,
   resolveFocusedWorkspace
 } from './worker.ts'
@@ -178,4 +180,30 @@ test('paired servers are asked at once, failures are reported, and environment o
   )
   assert.equal(missing, null)
   assert.deepEqual(errors, ['down: timed out'])
+})
+
+test('a remote folder whose name has a dot opens by folder URI', () => {
+  assert.deepEqual(
+    codeArgs('/home/kaito/ghq/github.com/kaito4681/haselab-server-config.feat-update-all', '100.109.145.96'),
+    [
+      '--folder-uri',
+      'vscode-remote://ssh-remote+100.109.145.96/home/kaito/ghq/github.com/kaito4681/haselab-server-config.feat-update-all'
+    ]
+  )
+})
+
+test('remote folder URIs encode spaces, non-ASCII, #, % and ? but keep slashes', () => {
+  assert.equal(
+    remoteFolderUri('lab', '/home/kaito/就活/my notes #1 100%?'),
+    'vscode-remote://ssh-remote+lab/home/kaito/%E5%B0%B1%E6%B4%BB/my%20notes%20%231%20100%25%3F'
+  )
+  // The path comes back unchanged when the URI is read.
+  assert.equal(
+    decodeURIComponent(new URL(remoteFolderUri('lab', '/srv/a b/就活#x')).pathname),
+    '/srv/a b/就活#x'
+  )
+})
+
+test('local workspaces still open by path', () => {
+  assert.deepEqual(codeArgs('/Users/kaito/app.v2', null), ['--', '/Users/kaito/app.v2'])
 })

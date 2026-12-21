@@ -197,6 +197,25 @@ export async function findOnPairedServers(
   return null
 }
 
+/**
+ * A Remote-SSH folder URI. Each path segment is percent-encoded (spaces, `#`, `%`, `?`, non-ASCII)
+ * and the slashes stay.
+ */
+export function remoteFolderUri(sshHost: string, path: string): string {
+  const encoded = path.split('/').map(encodeURIComponent).join('/')
+  return `vscode-remote://ssh-remote+${sshHost}${encoded.startsWith('/') ? '' : '/'}${encoded}`
+}
+
+/**
+ * The `code` arguments for a workspace. A remote one goes as `--folder-uri`: with
+ * `--remote <authority> <path>`, VS Code cannot look at the remote path and guesses, so a folder
+ * whose name has a dot (`app.feat-x`) opens as a missing file (`doResolveRemotePath` in VS Code's
+ * windowsMainService.ts).
+ */
+export function codeArgs(path: string, sshHost: string | null): string[] {
+  return sshHost ? ['--folder-uri', remoteFolderUri(sshHost, path)] : ['--', path]
+}
+
 export default function activate(orca: OrcaWorkerApi): void {
   const notify = async (title: string, body: string) => {
     try {
@@ -262,17 +281,16 @@ export default function activate(orca: OrcaWorkerApi): void {
       }
 
       const { hostId } = workspace
-      const args: string[] = []
+      let sshHost = ''
       if (hostId.startsWith('ssh:')) {
-        const sshHost = await sshTargetName(hostId.slice('ssh:'.length))
+        sshHost = (await sshTargetName(hostId.slice('ssh:'.length))) ?? ''
         if (!sshHost) {
           await stop(TITLE, `Could not find the SSH target ${hostId}.`)
           return
         }
-        args.push('--remote', `ssh-remote+${sshHost}`)
       } else if (hostId.startsWith('runtime:')) {
         const { settings } = await orca.host.call('settings.get', {})
-        let sshHost = String(settings.remoteSshHost ?? '').trim()
+        sshHost = String(settings.remoteSshHost ?? '').trim()
         if (!sshHost) {
           const servers = await pairedEnvironments()
           sshHost = remoteServerHost(hostId, servers) ?? ''
@@ -286,7 +304,6 @@ export default function activate(orca: OrcaWorkerApi): void {
           await stop(TITLE, 'Set "SSH host for Remote Orca Servers" in the plugin settings.')
           return
         }
-        args.push('--remote', `ssh-remote+${sshHost}`)
       }
 
       const code = findCode()
@@ -295,7 +312,7 @@ export default function activate(orca: OrcaWorkerApi): void {
         return
       }
       orca.log(`opening ${workspace.path} on ${hostId}`)
-      await run(code, [...args, '--', workspace.path])
+      await run(code, codeArgs(workspace.path, sshHost || null))
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       orca.log(`failed: ${message}`)
