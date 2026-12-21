@@ -98,6 +98,8 @@ export default function activate(orca: OrcaWorkerApi): void {
       const { workspaces } = await orca.host.call('workspace.list', {})
       const workspace = workspaces.find((entry) => entry.id === context.workspaceId)
       if (!workspace?.path) {
+        // The id says which host the focused workspace is on when workspace.list leaves it out.
+        orca.log(`focused workspace ${context.workspaceId} is not in workspace.list (${workspaces.length} rows)`)
         await stop(TITLE, 'Could not find the focused workspace.')
         return
       }
