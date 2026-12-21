@@ -13,7 +13,7 @@ macOS only. It is not tested on Linux or Windows.
 - Orca 1.4.248 or later
 - VS Code with the `code` CLI (found on `PATH`, in `/opt/homebrew/bin` or `/usr/local/bin`, or inside `Visual Studio Code.app`)
 - For SSH targets and Remote Orca Servers: the Remote-SSH extension and a host in `~/.ssh/config` that reaches the machine
-- For SSH targets: Orca's `orca` CLI (on `PATH`, in `/usr/local/bin` or `~/.local/bin`, or inside `Orca.app`), which the plugin asks for the target's name
+- For SSH targets and Remote Orca Servers: Orca's `orca` CLI (on `PATH`, in `/usr/local/bin` or `~/.local/bin`, or inside `Orca.app`), which the plugin asks for the target's name or the server's address
 
 ## Install
 
